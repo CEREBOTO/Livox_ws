@@ -1,0 +1,41 @@
+# ROS 编译产物
+build/
+devel/
+install/
+log/
+
+# CMake 缓存
+CMakeLists.txt.autogen
+cmake_install.cmake
+Makefile
+CMakeCache.txt
+*.cmake
+*.make
+
+# 编译中间文件
+*.o
+*.so
+*.a
+*.dylib
+*.dll
+*.exe
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE 配置文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 自己的日志和数据文件（如果有）
+*.bag
+*.db
+*.log
+
+# Git 相关（可选）
+.DS_Store

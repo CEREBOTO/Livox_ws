@@ -1,0 +1,159 @@
+bt_navigator:
+  ros__parameters:
+    # BT XML 路径由 localization_launch.py 覆盖注入（避免硬编码 install 路径）
+    use_sim_time: False
+    global_frame: map
+    robot_base_frame: base_link
+    odom_topic: /odom
+    bt_loop_duration: 20
+    default_server_timeout: 20
+    wait_for_service_timeout: 1000
+    # 修改 BT XML 后无需重启也能重新加载
+    always_reload_bt_xml: True
+    # 显式加载插件，避免 RecoveryNode / ClearEntireCostmap 未注册导致目标被静默拒绝
+    plugin_lib_names:
+      - nav2_compute_path_to_pose_action_bt_node
+      - nav2_compute_path_through_poses_action_bt_node
+      - nav2_follow_path_action_bt_node
+      - nav2_clear_costmap_service_bt_node
+      - nav2_recovery_node_bt_node
+      - nav2_pipeline_sequence_bt_node
+      - nav2_remove_passed_goals_action_bt_node
+      - nav2_goal_updated_condition_bt_node
+      - nav2_is_path_valid_condition_bt_node
+      - nav2_rate_controller_bt_node
+      - nav2_round_robin_node_bt_node
+      - nav2_wait_action_bt_node
+      - nav2_spin_action_bt_node
+      - nav2_back_up_action_bt_node
+      - nav2_controller_cancel_bt_node
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 1.0
+    use_sim_time: False
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: "nav2_navfn_planner/NavfnPlanner"
+      tolerance: 0.5
+      use_astar: true
+      allow_unknown: true
+
+controller_server:
+  ros__parameters:
+    use_sim_time: False
+    # 实测 20 Hz 在本机频繁 missed rate；稳定 10 Hz 比抖动的 20 Hz 跟踪更准确
+    controller_frequency: 10.0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.001
+    # LIO 最新帧 QoS 后实测延迟约 70 ms，无需用数秒容差掩盖陈旧 TF
+    transform_tolerance: 1.0
+    controller_plugins: ["FollowPath"]
+    progress_checker_plugin: "progress_checker"
+    goal_checker_plugins: ["general_goal_checker"]
+    # 消除 "No goal checker was specified in parameter current_goal_checker" 警告
+    current_goal_checker: "general_goal_checker"
+    FollowPath:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
+      # 桥接器上限为 0.30 m/s；先以 0.20 m/s 保证转弯曲率可执行
+      desired_linear_vel: 0.20
+      # 较长固定前视可抑制轮速/AMCL 横向噪声导致的左右换向
+      lookahead_dist: 0.5
+      min_lookahead_dist: 0.4
+      max_lookahead_dist: 0.7
+      lookahead_time: 1.5
+      # 终点要对准航向：开原地转；与 allow_reversing 互斥，不能同时开
+      use_rotate_to_heading: true
+      allow_reversing: false
+      # 避免定位小幅修正越过阈值后，突然切换成高速原地转
+      rotate_to_heading_min_angle: 0.7
+      rotate_to_heading_angular_vel: 0.25
+      max_angular_accel: 0.5
+      transform_tolerance: 1.0
+      use_velocity_scaled_lookahead_dist: false
+      min_approach_linear_velocity: 0.01
+      use_approach_linear_velocity_scaling: true
+      max_allowed_time_to_collision_up_to_carrot: 1.0
+      use_regulated_linear_velocity_scaling: true
+      use_cost_regulated_linear_velocity_scaling: false
+      # 底盘在 0.20 m/s、18 deg/s 上限下最小转弯半径约 0.64 m；
+      # 提前在 0.8 m 内降速，避免角速度饱和后向弯道外侧偏离。
+      regulated_linear_scaling_min_radius: 0.8
+      regulated_linear_scaling_min_speed: 0.05
+      use_fixed_curvature_lookahead: false
+      curvature_lookahead_dist: 0.5
+      use_collision_detection: true
+      max_robot_pose_search_dist: 10.0
+      use_interpolation: true
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.05
+      movement_time_allowance: 30.0
+    general_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.12
+      yaw_goal_tolerance: 0.20
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      use_sim_time: False
+      update_frequency: 1.0
+      publish_frequency: 0.5
+      global_frame: map
+      robot_base_frame: base_link
+      robot_radius: 0.3
+      resolution: 0.05
+      track_unknown_space: true
+      always_send_full_costmap: true
+      transform_tolerance: 1.0
+      plugins: ["static_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        # 略收紧膨胀，减少红边过宽造成的“绕远/贴边犹豫”
+        inflation_radius: 0.4
+        cost_scaling_factor: 4.0
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      use_sim_time: False
+      update_frequency: 4.0
+      publish_frequency: 2.0
+      global_frame: odom
+      robot_base_frame: base_link
+      robot_radius: 0.3
+      resolution: 0.05
+      rolling_window: true
+      width: 4
+      height: 4
+      track_unknown_space: false
+      transform_tolerance: 1.0
+      # 输入是二维 LaserScan，使用 ObstacleLayer 可避免无意义的 3D 体素计算
+      plugins: ["obstacle_layer", "inflation_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        max_obstacle_height: 2.0
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 1.8
+          min_obstacle_height: 0.2
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          raytrace_max_range: 4.0
+          raytrace_min_range: 0.5
+          obstacle_max_range: 4.0
+          obstacle_min_range: 0.5
+          inf_is_valid: False
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.35
+        cost_scaling_factor: 4.0

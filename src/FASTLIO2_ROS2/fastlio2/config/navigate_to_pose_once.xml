@@ -1,0 +1,17 @@
+<!--
+  正常只规划一次并 FollowPath（避免 1Hz 强制重规划）。
+  FollowPath 失败（如转弯后 0 poses）时：清局部代价图后自动重规划再跟一次。
+  注意：不用 Wait 动作（本 launch 未启 behavior_server）。
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="1" name="NavigateRecovery">
+      <Sequence name="NavigateWithSingleReplan">
+        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+        <FollowPath path="{path}" controller_id="FollowPath"/>
+      </Sequence>
+      <ClearEntireCostmap name="ClearLocalCostmap"
+                          service_name="local_costmap/clear_entirely_local_costmap"/>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

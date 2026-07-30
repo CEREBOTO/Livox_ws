@@ -25,7 +25,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     home = os.path.expanduser("~")
-    default_map = os.path.join(home, "Livox_ws", "test1.yaml")
+    default_map = os.path.join(home, "Livox_ws", "9th_map.yaml")
 
     map_arg = DeclareLaunchArgument(
         "map",
@@ -190,7 +190,7 @@ def generate_launch_description():
         name="cmd_vel_bridge",
         output="screen",
         parameters=[{
-            "max_linear_x": 0.30,
+            "max_linear_x": 0.40,
             "max_angular_z": 0.32,
             "max_angular_deg": 18.0,
             "angular_deadband": 0.03,

@@ -1,4 +1,5 @@
 #include "imu_processor.h"
+#include <cmath>
 
 IMUProcessor::IMUProcessor(Config &config, std::shared_ptr<IESKF> kf) : m_config(config), m_kf(kf)
 {
@@ -27,6 +28,18 @@ bool IMUProcessor::initialize(SyncPackage &package)
     }
     acc_mean /= static_cast<double>(m_imu_cache.size());
     gyro_mean /= static_cast<double>(m_imu_cache.size());
+
+    const double mean_acc_norm = acc_mean.norm();
+    if (!std::isfinite(mean_acc_norm) || mean_acc_norm < 1e-3)
+        return false;
+
+    // Different Livox driver versions report acceleration in either g or
+    // m/s^2. Infer the scale from the stationary initialization window.
+    m_acc_scale = State::gravity / mean_acc_norm;
+    for (auto &imu : m_imu_cache)
+        imu.acc *= m_acc_scale;
+    acc_mean *= m_acc_scale;
+
     m_kf->x().r_il = m_config.r_il;
     m_kf->x().t_il = m_config.t_il;
     m_kf->x().bg = gyro_mean;
@@ -50,10 +63,14 @@ bool IMUProcessor::initialize(SyncPackage &package)
 
 void IMUProcessor::undistort(SyncPackage &package)
 {
-
     m_imu_cache.clear();
     m_imu_cache.push_back(m_last_imu);
-    m_imu_cache.insert(m_imu_cache.end(), package.imus.begin(), package.imus.end());
+    for (const auto &raw_imu : package.imus)
+    {
+        IMUData imu = raw_imu;
+        imu.acc *= m_acc_scale;
+        m_imu_cache.push_back(imu);
+    }
 
     // const double imu_time_begin = m_imu_cache.front().time;
     const double imu_time_end = m_imu_cache.back().time;
@@ -83,6 +100,9 @@ void IMUProcessor::undistort(SyncPackage &package)
         else
             dt = tail.time - head.time;
 
+        if (dt <= 0.0)
+            continue;
+
         inp.acc = acc_val;
         inp.gyro = gyro_val;
         m_kf->predict(inp, dt, m_Q);
@@ -94,7 +114,8 @@ void IMUProcessor::undistort(SyncPackage &package)
     }
 
     dt = propagate_time_end - imu_time_end;
-    m_kf->predict(inp, dt, m_Q);
+    if (dt > 0.0)
+        m_kf->predict(inp, dt, m_Q);
     m_last_imu = m_imu_cache.back();
     m_last_propagate_end_time = propagate_time_end;
 

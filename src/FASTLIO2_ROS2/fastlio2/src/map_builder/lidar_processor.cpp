@@ -167,6 +167,18 @@ void LidarProcessor::process(SyncPackage &package)
     {
         pcl::copyPointCloud(*package.cloud, *m_cloud_down_lidar);
     }
+
+    const size_t cloud_size = m_cloud_down_lidar->size();
+    m_cloud_down_world->resize(cloud_size);
+    m_norm_vec->resize(cloud_size);
+    m_effect_cloud_lidar->resize(cloud_size);
+    m_effect_norm_vec->resize(cloud_size);
+    m_nearest_points.resize(cloud_size);
+    m_point_selected_flag.assign(cloud_size, false);
+
+    if (cloud_size == 0)
+        return;
+
     trimCloudMap();
     m_kf->update();
     incrCloudMap();
@@ -242,7 +254,10 @@ void LidarProcessor::updateLossFunc(State &state, SharedState &share_data)
         const PointType &norm_p = m_effect_norm_vec->points[i];
         Eigen::Vector3d laser_p_vec(laser_p.x, laser_p.y, laser_p.z);
         Eigen::Vector3d norm_vec(norm_p.x, norm_p.y, norm_p.z);
-        Eigen::Matrix<double, 1, 3> B = -norm_vec.transpose() * state.r_wi * Sophus::SO3d::hat(state.r_il * laser_p_vec + state.t_wi);
+        // The rotation lever arm is expressed in the IMU frame. Using the
+        // world translation here makes the attitude Jacobian grow with the
+        // distance from the origin and bends long trajectories.
+        Eigen::Matrix<double, 1, 3> B = -norm_vec.transpose() * state.r_wi * Sophus::SO3d::hat(state.r_il * laser_p_vec + state.t_il);
         J.block<1, 3>(0, 0) = B;
         J.block<1, 3>(0, 3) = norm_vec.transpose();
         if (m_config.esti_il)

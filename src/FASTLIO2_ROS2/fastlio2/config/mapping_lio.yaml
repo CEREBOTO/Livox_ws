@@ -1,0 +1,34 @@
+imu_topic: /livox/imu
+lidar_topic: /livox/lidar
+body_frame: body
+world_frame: lidar
+print_time_cost: false
+
+# 建图优先保留更多平面特征；导航时仍使用 lio.yaml 的轻量配置。
+lidar_filter_num: 6
+lidar_min_range: 0.5
+lidar_max_range: 30.0
+scan_resolution: 0.12
+map_resolution: 0.20
+
+cube_len: 300
+det_range: 60
+move_thresh: 1.5
+
+na: 0.005
+ng: 0.005
+nba: 0.0001
+nbg: 0.00005
+
+# 约 1 秒的静止数据比原来的 20 帧更有利于估计重力和陀螺零偏。
+imu_init_num: 200
+near_search_num: 5
+ieskf_max_iter: 4
+
+gravity_align: true
+esti_il: false
+
+r_il: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+t_il: [-0.011, -0.02329, 0.04412]
+
+lidar_cov_inv: 1500.0

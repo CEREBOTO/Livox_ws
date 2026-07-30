@@ -21,4 +21,5 @@ private:
     V3D m_last_gyro;
     M12D m_Q;
     IMUData m_last_imu;
+    double m_acc_scale = 1.0;
 };

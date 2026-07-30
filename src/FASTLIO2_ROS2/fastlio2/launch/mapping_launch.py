@@ -32,7 +32,7 @@ def generate_launch_description():
     )
 
     pkg_share = PathJoinSubstitution([FindPackageShare("fastlio2")])
-    lio_config = PathJoinSubstitution([pkg_share, "config", "lio.yaml"])
+    lio_config = PathJoinSubstitution([pkg_share, "config", "mapping_lio.yaml"])
     slam_config = PathJoinSubstitution([pkg_share, "config", "mapping_params.yaml"])
     rviz_config = PathJoinSubstitution([pkg_share, "rviz", "mapping.rviz"])
 
@@ -63,14 +63,15 @@ def generate_launch_description():
             ("scan", "/scan"),
         ],
         parameters=[{
-            # 相对 body（雷达）高度带：覆盖桌面/椅背，并保留桌腿附近点
-            "min_height": -0.3,
-            "max_height": 1.5,
+            # 使用雷达附近的窄水平切片，减少桌椅、地面和高处结构叠投造成的假墙。
+            "min_height": -0.15,
+            "max_height": 0.60,
             "angle_min": -3.14159,
             "angle_max": 3.14159,
             "angle_increment": 0.00873,
             "range_min": 0.3,
             "range_max": 20.0,
+            "scan_time": 0.2,
             "target_frame": "body",
             "use_sim_time": LaunchConfiguration("bag_mode"),
         }],

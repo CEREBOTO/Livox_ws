@@ -201,6 +201,12 @@ def generate_launch_description():
             "use_parking_gear_on_idle": False,
             "publish_hz": 50.0,
             "cmd_timeout": 1.0,
+            # 纯旋转锁：线速度≈0 时等自旋 ramp 完成再放行线速度
+            "rotate_first_angular_threshold": 0.05,   # rad/s，超过此角速度视为纯旋转
+            "rotate_first_unlock_ratio": 0.95,        # 角速度 ramp 到目标该比例后解锁
+            # 三段式恢复：旋转锁解除→停转回正(秒)→直行爬坡(秒)，0=跳过对应阶段
+            "post_rotate_delay": 1.5,                 # 强制 ω→0 停转回正时长(秒)
+            "post_rotate_v_ramp": 1.0,                # 回正后 v 从 0→目标线性爬坡时长(秒)
         }],
     )
 

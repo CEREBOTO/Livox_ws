@@ -29,6 +29,16 @@ class CmdVelBridge(Node):
         self.declare_parameter("use_parking_gear_on_idle", False)
         self.declare_parameter("publish_hz", 50.0)
         self.declare_parameter("cmd_timeout", 1.0)
+        # 纯旋转锁：当目标线速度≈0 且目标角速度超过此阈值(rad/s)时，
+        # 锁定线速度为 0，等角速度 ramp 到目标的该比例后才解除，防止自旋未完就向前冲
+        self.declare_parameter("rotate_first_angular_threshold", 0.05)
+        self.declare_parameter("rotate_first_unlock_ratio", 0.95)
+        # 旋转锁解除后，线速度从 0 线性爬坡到正常值的时长(秒)
+        self.declare_parameter("post_rotate_delay", 1.5)
+        # 旋转锁解除后，线速度从 0 线性爬坡到正常值的时长(秒)；0=跳过直接放行
+        self.declare_parameter("post_rotate_v_ramp", 1.0)
+        # STOP_ROTATE 阶段：ω 降到该阈值(rad/s)以下视为已停转，进入 POST_DELAY
+        self.declare_parameter("stop_rotate_threshold", 0.01)
 
         self._max_lx = float(self.get_parameter("max_linear_x").value)
         self._max_az = float(self.get_parameter("max_angular_z").value)
@@ -56,10 +66,31 @@ class CmdVelBridge(Node):
         self._period = period
         self.create_timer(period, self._tick)
 
+        self._rotate_first_threshold = float(
+            self.get_parameter("rotate_first_angular_threshold").value
+        )
+        self._rotate_unlock_ratio = float(
+            self.get_parameter("rotate_first_unlock_ratio").value
+        )
+        self._post_rotate_delay = float(
+            self.get_parameter("post_rotate_delay").value
+        )
+        self._post_rotate_v_ramp = float(
+            self.get_parameter("post_rotate_v_ramp").value
+        )
+        self._stop_rotate_threshold = float(
+            self.get_parameter("stop_rotate_threshold").value
+        )
+
         self._lx = 0.0
         self._target_lx = 0.0
         self._az_rad = 0.0
         self._target_az_rad = 0.0
+        # ─── 统一状态机：NORMAL/ROTATING/STOP_ROTATE/POST_DELAY/POST_RAMP ───
+        # 状态值: 0=NORMAL, 1=ROTATING, 2=STOP_ROTATE, 3=POST_DELAY, 4=POST_RAMP
+        self._state = 0                      # 当前状态
+        self._state_start = None             # 进入当前状态的时刻
+        self._state_v_target = 0.0           # ROTATING→STOP_ROTATE 时的 v 快照（用于后续爬坡）
         self._log_count = 0
 
         self.get_logger().info(
@@ -102,20 +133,100 @@ class CmdVelBridge(Node):
             self._target_lx = 0.0
             self._az_rad = 0.0
             self._target_az_rad = 0.0
+            self._state = 0
+            self._state_start = None
         else:
+            # ─── ω ramp（始终运行，不修改 _target_az_rad，只平滑输出）───
             max_step = self._max_angular_accel * self._period
             delta = self._target_az_rad - self._az_rad
             self._az_rad += min(max(delta, -max_step), max_step)
 
-            # 角速度受加速度限制尚未跟上时，线速度也同比降低，避免转弯
-            # 入口处先直冲一段再开始转向。方向反转期间先停线速度。
-            ramp_scale = 1.0
-            if abs(self._target_az_rad) >= self._angular_deadband:
-                if self._az_rad * self._target_az_rad <= 0.0:
-                    ramp_scale = 0.0
-                elif abs(self._az_rad) < abs(self._target_az_rad):
-                    ramp_scale = abs(self._az_rad / self._target_az_rad)
-            self._lx = self._target_lx * ramp_scale
+            # ─── 纯旋转判定 ───
+            is_pure_rotate = (
+                abs(self._target_lx) < 1e-4
+                and abs(self._target_az_rad) >= self._rotate_first_threshold
+            )
+
+            # ─── 统一状态机 ───
+            # 0=NORMAL, 1=ROTATING, 2=STOP_ROTATE, 3=POST_DELAY, 4=POST_RAMP
+            if self._state == 0:  # NORMAL
+                if is_pure_rotate:
+                    self._state = 1
+                    self._state_start = now
+                    self.get_logger().info("state NORMAL→ROTATING: pure rotate detected")
+                # NORMAL 下的 v 计算（非旋转锁期，v 自然输出）
+                ramp_scale = 1.0
+                if abs(self._target_az_rad) >= self._angular_deadband:
+                    if self._az_rad * self._target_az_rad <= 0.0:
+                        ramp_scale = 0.0
+                    elif abs(self._az_rad) < abs(self._target_az_rad):
+                        ramp_scale = abs(self._az_rad / self._target_az_rad)
+                self._lx = self._target_lx * ramp_scale
+
+            elif self._state == 1:  # ROTATING
+                # v=0 锁定，ω 自由 ramp
+                self._lx = 0.0
+                # 退出条件：不再是纯旋转指令，或 ω 已达标 → 进入 STOP_ROTATE
+                if not is_pure_rotate:
+                    self._state = 0
+                    self._state_start = None
+                    self.get_logger().info("state ROTATING→NORMAL: rotate cmd ended")
+                elif abs(self._az_rad) >= abs(self._target_az_rad) * self._rotate_unlock_ratio:
+                    elapsed_rot = (now - self._state_start).nanoseconds * 1e-9
+                    self.get_logger().info(
+                        f"state ROTATING→STOP_ROTATE: az_rad={self._az_rad:.3f} "
+                        f"target={self._target_az_rad:.3f} rotate_duration={elapsed_rot:.2f}s"
+                    )
+                    self._state = 2  # STOP_ROTATE
+                    self._state_start = now
+                    # 快照当前 v 目标（此时 _target_lx 为 0，用于后续爬坡）
+                    self._state_v_target = float(self._target_lx)
+                    # 覆写 ω 目标为 0，利用已有 ramp 机制减速
+                    self._target_az_rad = 0.0
+
+            elif self._state == 2:  # STOP_ROTATE: ω ramp 减速到静止
+                # v=0 锁定，ω 已覆写 _target_az_rad=0，ramp 机制在 tick 顶部自动减速
+                self._lx = 0.0
+                # 退出条件：ω 已降到几乎为 0
+                if abs(self._az_rad) < self._stop_rotate_threshold:
+                    elapsed_stop = (now - self._state_start).nanoseconds * 1e-9
+                    self.get_logger().info(
+                        f"state STOP_ROTATE→POST_DELAY: az_rad={self._az_rad:.4f} "
+                        f"stop_duration={elapsed_stop:.2f}s, delay={self._post_rotate_delay}s"
+                    )
+                    self._state = 3  # POST_DELAY
+                    self._state_start = now
+
+            elif self._state == 3:  # POST_DELAY: v=0, ω=0, 等待四轮机械回正
+                self._lx = 0.0
+                # 覆写 ω 目标为 0，确保不因 Nav2 后续指令导致 ω 回升
+                self._target_az_rad = 0.0
+                elapsed = (now - self._state_start).nanoseconds * 1e-9
+                if self._post_rotate_delay <= 0 or elapsed >= self._post_rotate_delay:
+                    self._state = 4  # POST_RAMP
+                    self._state_start = now
+                    self.get_logger().info("state POST_DELAY→POST_RAMP: v ramp start")
+
+            elif self._state == 4:  # POST_RAMP: v 线性爬坡, ω 恢复跟随 Nav2
+                elapsed = (now - self._state_start).nanoseconds * 1e-9
+                if self._post_rotate_v_ramp > 0:
+                    ratio = min(elapsed / self._post_rotate_v_ramp, 1.0)
+                else:
+                    ratio = 1.0
+                # 爬坡目标跟随 Nav2 最新规划值
+                target_lx = (
+                    float(self._target_lx)
+                    if abs(float(self._target_lx)) > 1e-4
+                    else self._state_v_target
+                )
+                self._lx = target_lx * ratio
+
+                if elapsed >= self._post_rotate_v_ramp or self._post_rotate_v_ramp <= 0:
+                    self._state = 0  # NORMAL
+                    self._state_start = None
+                    self.get_logger().info(
+                        "state POST_RAMP→NORMAL: v ramp done, full control resumed"
+                    )
 
         if self._to_deg:
             az = self._az_rad * (180.0 / math.pi)

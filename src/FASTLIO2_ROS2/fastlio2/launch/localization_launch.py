@@ -190,8 +190,8 @@ def generate_launch_description():
         name="cmd_vel_bridge",
         output="screen",
         parameters=[{
-            "max_linear_x": 0.40,
-            "max_angular_z": 0.32,
+            "max_linear_x": 0.50,
+            "max_angular_z": 0.35,
             "max_angular_deg": 18.0,
             "angular_deadband": 0.03,
             "max_angular_accel": 0.5,

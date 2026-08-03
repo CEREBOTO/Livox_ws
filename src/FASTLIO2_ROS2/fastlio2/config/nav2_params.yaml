@@ -56,8 +56,8 @@ controller_server:
     current_goal_checker: "general_goal_checker"
     FollowPath:
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      # 桥接器上限为 0.40 m/s；先以 0.35 m/s 保证转弯曲率可执行
-      desired_linear_vel: 0.25
+      # 桥接器上限为 0.50 m/s；先以 0.40 m/s 保证转弯曲率可执行
+      desired_linear_vel: 0.40
       # 较长固定前视可抑制轮速/AMCL 横向噪声导致的左右换向
       lookahead_dist: 0.5
       min_lookahead_dist: 0.4
@@ -68,8 +68,8 @@ controller_server:
       allow_reversing: false
       # 避免定位小幅修正越过阈值后，突然切换成高速原地转
       rotate_to_heading_min_angle: 0.7
-      rotate_to_heading_angular_vel: 0.20
-      max_angular_accel: 0.5
+      rotate_to_heading_angular_vel: 0.30
+      max_angular_accel: 0.8
       transform_tolerance: 1.0
       use_velocity_scaled_lookahead_dist: false
       min_approach_linear_velocity: 0.01
@@ -104,7 +104,7 @@ global_costmap:
       publish_frequency: 0.5
       global_frame: map
       robot_base_frame: base_link
-      robot_radius: 0.3
+      robot_radius: 0.31
       resolution: 0.05
       track_unknown_space: true
       always_send_full_costmap: true
@@ -127,7 +127,7 @@ local_costmap:
       publish_frequency: 2.0
       global_frame: odom
       robot_base_frame: base_link
-      robot_radius: 0.3
+      robot_radius: 0.31
       resolution: 0.05
       rolling_window: true
       width: 4

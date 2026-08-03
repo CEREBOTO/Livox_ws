@@ -131,12 +131,15 @@ class MapTfBootstrap(Node):
             return
 
         try:
-            # 必须使用 AMCL 位姿对应的时刻；使用 latest 会在转弯时把不同时刻
-            # 的 map→base 与 odom→base 相减，制造错误的 map→odom 跳变。
+            # AMCL 增量校正时必须用位姿对应的时刻，避免不同时刻的 map→base 与
+            # odom→base 相减制造错误的 map→odom 跳变。
+            # /initialpose 由 RViz/Ctrl 以 now() 发布，TF 缓存里几乎不可能找到
+            # 精确匹配的 odom→base，因此使用 latest 回退。
+            lookup_time = rclpy.time.Time() if immediate else stamp
             tf = self._tf_buffer.lookup_transform(
                 "odom",
                 self._base_frame,
-                stamp,
+                lookup_time,
                 timeout=Duration(seconds=self._tf_lookup_timeout),
             )
             ox = tf.transform.translation.x

@@ -9,8 +9,11 @@ CMakeLists.txt.autogen
 cmake_install.cmake
 Makefile
 CMakeCache.txt
-*.cmake
-*.make
+compile_commands.json
+*.d
+*.gch
+core
+core.*
 
 # 编译中间文件
 *.o
@@ -24,6 +27,12 @@ CMakeCache.txt
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+*.egg
+.coverage
+htmlcov/
 
 # IDE 配置文件
 .vscode/
@@ -35,7 +44,22 @@ __pycache__/
 # 自己的日志和数据文件（如果有）
 *.bag
 *.db
+*.db3
+*.mcap
+rosbag2_*/
 *.log
+.ros/
+ros_logs/
+
+# 点云数据（通常体积较大）
+*.pcd
+*.ply
+
+# 根目录临时地图：仅保留 9th_map.pgm 和 9th_map.yaml
+/*.pgm
+/*.yaml
+!/9th_map.pgm
+!/9th_map.yaml
 
 # Git 相关（可选）
 .DS_Store

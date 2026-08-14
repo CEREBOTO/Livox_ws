@@ -50,6 +50,8 @@ rosbag2_*/
 *.log
 .ros/
 ros_logs/
+bags/*
+!bags/.gitkeep
 
 # 点云数据（通常体积较大）
 *.pcd

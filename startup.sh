@@ -7,7 +7,8 @@
 # Configuration parameters
 NET_IF="enp2s0"
 LOCAL_IP="192.168.1.100/24"
-LIDAR_IP="192.168.1.176"
+#LIDAR_IP="192.168.1.176"
+LIDAR_IP="192.168.1.199"
 
 CAN_IF="can0"
 CAN_BITRATE="500000"

@@ -67,6 +67,7 @@ install(PROGRAMS
   scripts/cmd_vel_bridge.py
   scripts/init_pose_pub.py
   scripts/map_tf_bootstrap.py
+  scripts/interactive_waypoint_mission.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

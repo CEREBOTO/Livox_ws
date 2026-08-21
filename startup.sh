@@ -2,13 +2,14 @@
 
 # ==========================================
 # LiDAR Network + CAN Initialization Script
+# 先接底盘CAN，再接OpenArm CAN-FD
 # ==========================================
 
 # Configuration parameters
+
 NET_IF="enp2s0"
 LOCAL_IP="192.168.1.100/24"
-#LIDAR_IP="192.168.1.176"
-LIDAR_IP="192.168.1.199"
+LIDAR_IP="192.168.1.176"
 
 CAN_IF="can0"
 CAN_BITRATE="500000"
@@ -75,6 +76,34 @@ if ip link show ${CAN_IF} | grep -q "UP"; then
 else
     echo "❌ Failed to start CAN interface"
     exit 1
+fi
+
+
+# ==========================================
+# Configure OpenArm CAN-FD (can1 / can2) if present
+# ==========================================
+
+if ip link show can0 &>/dev/null \
+    && ip link show can1 &>/dev/null \
+    && ip link show can2 &>/dev/null; then
+    echo "========== Configuring OpenArm CAN-FD (can1, can2) =========="
+
+    sudo ip link set can1 down 2>/dev/null
+    sudo ip link set can2 down 2>/dev/null
+
+    sudo ip link set can1 type can bitrate 1000000 dbitrate 5000000 fd on
+    sudo ip link set can2 type can bitrate 1000000 dbitrate 5000000 fd on
+    sudo ip link set can1 up
+    sudo ip link set can2 up
+
+    if ip link show can1 | grep -q "UP" && ip link show can2 | grep -q "UP"; then
+        echo "✅ CAN-FD configured: can1/can2 @ 1M/5M"
+    else
+        echo "❌ Failed to start can1/can2 CAN-FD"
+        exit 1
+    fi
+else
+    echo "ℹ️  can0/can1/can2 not all present; skip OpenArm CAN-FD setup"
 fi
 
 

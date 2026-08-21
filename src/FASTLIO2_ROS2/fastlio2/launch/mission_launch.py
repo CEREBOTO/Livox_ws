@@ -6,6 +6,23 @@ Usage:
 Controls in the launch terminal:
   RECORDING: Enter records the current robot pose; Space finishes recording.
   READY:     Enter sends the next recorded pose to NavigateToPose.
+  After each successful waypoint, optionally runs openarm bimanual_demo
+  (requires openarm_bringup already running separately).
+
+
+ terminal 1:
+ source /opt/ros/$ROS_DISTRO/setup.bash
+ source ~/Livox_ws/install/setup.bash
+ ros2 launch openarm_bringup openarm.bimanual.launch.py \
+ use_fake_hardware:=false \
+ use_rviz:=false \
+ right_can_interface:=can1 \
+ left_can_interface:=can2
+
+ terminal 2:
+ ros2 launch fastlio2 mission_launch.py \
+ enable_arm_demo:=true
+ 
 """
 
 import os
@@ -32,6 +49,13 @@ def generate_launch_description():
         default_value="true",
         description="Launch RViz2 with the localization configuration",
     )
+    enable_arm_demo_arg = DeclareLaunchArgument(
+        "enable_arm_demo",
+        default_value="true",
+        description=(
+            "After each reached waypoint, run openarm_bringup bimanual_demo.py"
+        ),
+    )
 
     pkg_share = FindPackageShare("fastlio2")
     localization_launch = IncludeLaunchDescription(
@@ -53,12 +77,14 @@ def generate_launch_description():
             "global_frame": "map",
             "robot_frame": "base_link",
             "action_name": "/navigate_to_pose",
+            "enable_arm_demo": LaunchConfiguration("enable_arm_demo"),
         }],
     )
 
     return LaunchDescription([
         map_arg,
         use_rviz_arg,
+        enable_arm_demo_arg,
         localization_launch,
         interactive_mission,
     ])

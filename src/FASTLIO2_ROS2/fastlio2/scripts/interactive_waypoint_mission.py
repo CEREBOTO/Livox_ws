@@ -6,7 +6,9 @@ from enum import Enum, auto
 import math
 import os
 import select
+import subprocess
 import termios
+import threading
 import tty
 from typing import List, Optional
 
@@ -28,6 +30,7 @@ class MissionState(Enum):
     READY = auto()
     SENDING = auto()
     NAVIGATING = auto()
+    ARM_RUNNING = auto()
 
 
 def quaternion_to_yaw(x: float, y: float, z: float, w: float) -> float:
@@ -45,6 +48,11 @@ class InteractiveWaypointMission(Node):
         self.declare_parameter("robot_frame", "base_link")
         self.declare_parameter("action_name", "/navigate_to_pose")
         self.declare_parameter("tf_timeout", 0.2)
+        self.declare_parameter("enable_arm_demo", True)
+        self.declare_parameter(
+            "arm_demo_cmd",
+            ["ros2", "run", "openarm_bringup", "bimanual_demo.py"],
+        )
 
         self._global_frame = str(self.get_parameter("global_frame").value)
         self._robot_frame = str(self.get_parameter("robot_frame").value)
@@ -52,11 +60,26 @@ class InteractiveWaypointMission(Node):
         self._tf_timeout = max(
             0.0, float(self.get_parameter("tf_timeout").value)
         )
+        enable_arm_demo = self.get_parameter("enable_arm_demo").value
+        if isinstance(enable_arm_demo, str):
+            self._enable_arm_demo = enable_arm_demo.strip().lower() in (
+                "1", "true", "yes", "on",
+            )
+        else:
+            self._enable_arm_demo = bool(enable_arm_demo)
+        arm_demo_cmd = self.get_parameter("arm_demo_cmd").value
+        self._arm_demo_cmd = [str(part) for part in arm_demo_cmd]
+        if not self._arm_demo_cmd:
+            self._arm_demo_cmd = [
+                "ros2", "run", "openarm_bringup", "bimanual_demo.py",
+            ]
 
         self._state = MissionState.RECORDING
         self._waypoints: List[PoseStamped] = []
         self._next_index = 0
         self._goal_handle: Optional[ClientGoalHandle] = None
+        self._arm_thread: Optional[threading.Thread] = None
+        self._arm_finish_ok: Optional[bool] = None
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -75,6 +98,11 @@ class InteractiveWaypointMission(Node):
         self.get_logger().info(
             "Press Space after all targets are recorded; Ctrl-C exits"
         )
+        if self._enable_arm_demo:
+            self.get_logger().info(
+                "Arm demo enabled after each waypoint: "
+                + " ".join(self._arm_demo_cmd)
+            )
 
     def _open_terminal(self) -> None:
         try:
@@ -107,6 +135,7 @@ class InteractiveWaypointMission(Node):
         self._terminal_settings = None
 
     def _poll_keyboard(self) -> None:
+        self._maybe_finish_arm_demo()
         if self._tty_fd is None:
             return
         try:
@@ -136,6 +165,8 @@ class InteractiveWaypointMission(Node):
             self.get_logger().warning(
                 "A navigation goal is still active; Enter ignored"
             )
+        elif self._state == MissionState.ARM_RUNNING:
+            self.get_logger().warning("Arm demo is running; Enter ignored")
 
     def _on_space(self) -> None:
         if self._state != MissionState.RECORDING:
@@ -280,13 +311,67 @@ class InteractiveWaypointMission(Node):
         self._next_index += 1
         self.get_logger().info(f"Reached waypoint {reached_number}")
 
+        if self._enable_arm_demo:
+            self._start_arm_demo()
+            return
+            
+        self._advance_after_waypoint()
+
+    def _advance_after_waypoint(self) -> None:
         if self._next_index >= len(self._waypoints):
             self._reset_for_new_recording()
-        else:
-            self._state = MissionState.READY
-            self.get_logger().info(
-                f"Press Enter to navigate to waypoint {self._next_index + 1}"
+            return
+        self._state = MissionState.READY
+        self.get_logger().info(
+            f"Press Enter to navigate to waypoint {self._next_index + 1}"
+        )
+
+    def _start_arm_demo(self) -> None:
+        if self._arm_thread is not None and self._arm_thread.is_alive():
+            self.get_logger().warning("Arm demo already running")
+            return
+
+        self._state = MissionState.ARM_RUNNING
+        self._arm_finish_ok = None
+        self.get_logger().info("Starting arm demo after waypoint...")
+        self._arm_thread = threading.Thread(
+            target=self._arm_demo_worker,
+            name="arm_demo_worker",
+            daemon=True,
+        )
+        self._arm_thread.start()
+
+    def _arm_demo_worker(self) -> None:
+        try:
+            completed = subprocess.run(
+                self._arm_demo_cmd,
+                check=False,
             )
+            ok = completed.returncode == 0
+        except Exception as exc:
+            self.get_logger().error(f"Arm demo failed to start: {exc}")
+            ok = False
+        self._arm_finish_ok = ok
+
+    def _maybe_finish_arm_demo(self) -> None:
+        if self._arm_finish_ok is None:
+            return
+        if self._state != MissionState.ARM_RUNNING:
+            self._arm_finish_ok = None
+            return
+        ok = self._arm_finish_ok
+        self._arm_finish_ok = None
+        self._on_arm_demo_finished(ok)
+
+    def _on_arm_demo_finished(self, ok: bool) -> None:
+        if ok:
+            self.get_logger().info("Arm demo completed")
+        else:
+            self.get_logger().error(
+                "Arm demo failed; continuing mission"
+            )
+        self._arm_thread = None
+        self._advance_after_waypoint()
 
     def destroy_node(self) -> bool:
         self._restore_terminal()
